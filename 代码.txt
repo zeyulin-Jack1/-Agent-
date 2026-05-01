@@ -1,0 +1,102 @@
+import os
+from crewai import Agent, Task, Crew, Process
+from langchain_openai import ChatOpenAI
+from langchain_community.tools import DuckDuckGoSearchRun
+
+# 1. 配置底层大语言模型
+# 这里接入你部署的 OpenClaw 服务，通常它会提供兼容 OpenAI 的 API 接口
+os.environ["OPENAI_API_KEY"] = "your_openclaw_api_key_or_dummy"
+os.environ["OPENAI_API_BASE"] = "http://localhost:8000/v1" # 替换为你的 OpenClaw 实际地址
+
+# 初始化 LLM
+llm = ChatOpenAI(model_name="openclaw-model-name", temperature=0.3)
+
+# 搜索引擎工具
+search_tool = DuckDuckGoSearchRun()
+
+# ==========================================
+# 步骤 1: 定义 Agents (角色与设定)
+# ==========================================
+
+# Agent 1: 情报猎手
+researcher = Agent(
+    role='资深行业情报研究员',
+    goal='挖掘关于指定竞品和行业的最新、最核心的动态、技术突破和市场反馈',
+    backstory='你是一名极其敏锐的情报分析师，善于从海量的互联网噪音中提取有价值的关键商业和技术信息。',
+    verbose=True,
+    allow_delegation=False,
+    tools=[search_tool],
+    llm=llm
+)
+
+# Agent 2: 深度分析师
+analyst = Agent(
+    role='首席商业与技术分析师',
+    goal='基于收集到的情报，进行长链推理，对比优劣势，洞察竞品的战略意图和技术演进方向',
+    backstory='你擅长透过现象看本质。你不会只罗列数据，而是会推演"为什么"以及"接下来会发生什么"。你精通SWOT分析和技术路线图拆解。',
+    verbose=True,
+    allow_delegation=False,
+    llm=llm
+)
+
+# Agent 3: 战略汇报者
+writer = Agent(
+    role='执行战略报告主笔',
+    goal='将复杂的分析结果转化为清晰、结构化、具有高度可读性的高管级竞品洞察报告',
+    backstory='你擅长将复杂的技术逻辑和商业推演，用最精炼的文字表达出来。你的报告总是直击痛点，并提供可执行的建议。',
+    verbose=True,
+    allow_delegation=False,
+    llm=llm
+)
+
+# ==========================================
+# 步骤 2: 定义 Tasks (任务与目标)
+# ==========================================
+
+def create_tasks(target_industry, competitors):
+    task1 = Task(
+        description=f'全面搜索并收集关于 {target_industry} 领域的最新动态，重点关注以下竞品：{competitors}。收集他们的最新产品特性、用户痛点、定价策略和市场占有率预期。',
+        expected_output=f'一份详细的 {target_industry} 基础情报文档，包含各大竞品的核心数据和最新动向。',
+        agent=researcher
+    )
+
+    task2 = Task(
+        description=f'基于情报研究员收集的数据，对 {competitors} 进行深度对比分析。要求执行长链推理：不仅对比现有功能，还要推演出各家底层技术路线的差异，以及未来半年的潜在战略动作。指出行业的破局点。',
+        expected_output='一份深度的分析备忘录，包含SWOT分析、技术路线对比，以及深度的战略推演结论。',
+        agent=analyst
+    )
+
+    task3 = Task(
+        description='根据分析师的深度备忘录，撰写一份正式的《智能竞品分析与行业洞察报告》。报告需包含：1. 执行摘要 2. 行业宏观趋势 3. 核心竞品深度对比剖析 4. 破局与行动建议。',
+        expected_output='一篇格式清晰、排版专业、可以直接提交给管理层或作为技术研究参考的完整 Markdown 报告。',
+        agent=writer
+    )
+    
+    return [task1, task2, task3]
+
+# ==========================================
+# 步骤 3: 组建 Crew 并执行 (流水线协作)
+# ==========================================
+
+if __name__ == "__main__":
+    # 测试用例：可以直接输入你熟悉的领域进行压力测试
+    industry = "无人机倾斜摄影 3D 建模软件"
+    target_competitors = "ContextCapture vs Pix4Dmapper vs DJI Terra"
+    
+    print(f"开始执行任务：{industry} 行业分析...")
+    
+    tasks = create_tasks(industry, target_competitors)
+    
+    crew = Crew(
+        agents=[researcher, analyst, writer],
+        tasks=tasks,
+        process=Process.sequential # 顺序执行：Agent 1 -> 2 -> 3
+    )
+
+    # 启动任务
+    result = crew.kickoff()
+    
+    print("========================================")
+    print("最终报告输出：")
+    print("========================================")
+    print(result)
